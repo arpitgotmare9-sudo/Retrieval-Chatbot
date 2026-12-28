@@ -1,0 +1,12 @@
+langchain
+langchain-core
+langchain-community
+langchain-classic
+langchain-groq
+langchain-openai
+langchain-text-splitters
+python-dotenv
+streamlit
+faiss-cpu
+pypdf
+bs4
