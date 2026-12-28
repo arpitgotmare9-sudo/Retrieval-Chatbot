@@ -13,11 +13,15 @@ model=ChatGroq(
     model="openai/gpt-oss-120b"
 )
 
-loader=PyPDFLoader()
+pdf='E:\Personal Project\dl-curriculum.pdf'
+
+loader=PyPDFLoader(pdf)
+
+response=loader.load()
 
 prompt=PromptTemplate(
     template="""
-    Give me the summerization of the topic ->{topic} in 500 words
+    
 """,
 input_variables=['topic']
 
@@ -29,4 +33,6 @@ chain=prompt | model | parser
 
 result=chain.invoke({'topic':'football'})
 
-print(result)
+#print(result)
+
+print(response[0].page_content)
