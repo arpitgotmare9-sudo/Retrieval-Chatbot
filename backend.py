@@ -1,3 +1,4 @@
+
 from langchain_core.prompts import PromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from langchain_groq import ChatGroq
@@ -6,59 +7,101 @@ from langchain_community.document_loaders import PyPDFLoader
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from pathlib import Path
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_core.runnables import RunnableBranch,RunnableParallel,RunnableLambda,RunnablePassthrough
+from langchain_core.runnables import RunnableParallel, RunnableLambda, RunnablePassthrough
 from langchain_community.vectorstores import FAISS
+import tempfile
+import os
 
+# Load environment variables
 script_dir = Path(__file__).resolve().parent
 load_dotenv(dotenv_path=script_dir / "env.env")
 
-model=ChatGroq(
+# LLM
+model = ChatGroq(
     model="openai/gpt-oss-120b"
 )
 
-embedding_model = GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001")
+# Embedding model
+embedding_model = GoogleGenerativeAIEmbeddings(
+    model="models/gemini-embedding-001"
+)
 
-pdf='E:\Personal Project\dl-curriculum.pdf'
+parser = StrOutputParser()
 
-loader=PyPDFLoader(pdf)
-
-source=loader.load()
-
-splitter=RecursiveCharacterTextSplitter(chunk_size=1000,chunk_overlap=200)
-
-chunks=splitter.split_documents(source)
-parser=StrOutputParser()
-
-vector_store = FAISS.from_documents(chunks, embedding_model)
-
-retriver=vector_store.as_retriever(search_type='similarity',search_kwargs={'k':2})
-
-
+# Prompt
 prompt = PromptTemplate(
     template="""
-      You are a helpful assistant.
-      Answer ONLY from the provided transcript context.
-      If the context is insufficient, just say you don't know.
+    You are a helpful assistant.
+    Answer ONLY from the provided PDF context.
+    If the context is insufficient, just say you don't know.
 
-      {context}
-      Question: {question}
+    Context: {context}
+    Question: {question}
     """,
-    input_variables = ['context', 'question']
+    input_variables=['context', 'question']
 )
-def format(retriver):
-    context='\n\n'.join(doc.page_content for doc in retriver)
+
+
+# Format retrieved documents
+def format_docs(retrieved_docs):
+    context = '\n\n'.join(
+        doc.page_content for doc in retrieved_docs
+    )
     return context
 
-parallel=RunnableParallel({
-    'context':retriver | RunnableLambda(format),
-    'question': RunnablePassthrough()
-})
 
-chain=parallel | prompt | model | parser
+# Create RAG chain from uploaded PDF
+def create_chain(uploaded_file):
 
-user_input='What is neural network'
+    # Save PDF temporarily
+    temp_file = tempfile.NamedTemporaryFile(
+        delete=False,
+        suffix=".pdf"
+    )
 
-result=chain.invoke(user_input)
+    temp_file.write(uploaded_file.getvalue())
+    temp_file.close()
 
-print(result)
+    # Load PDF
+    loader = PyPDFLoader(temp_file.name)
+    documents = loader.load()
 
+    os.unlink(temp_file.name)
+
+    # Split documents
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=1000,
+        chunk_overlap=200
+    )
+
+    chunks = splitter.split_documents(documents)
+
+    # Create vector store
+    vector_store = FAISS.from_documents(
+        chunks,
+        embedding_model
+    )
+
+    # Create retriever
+    retriever = vector_store.as_retriever(
+        search_type='similarity',
+        search_kwargs={'k': 2}
+    )
+
+    # Create RAG pipeline
+    parallel = RunnableParallel({
+        'context': retriever | RunnableLambda(format_docs),
+        'question': RunnablePassthrough()
+    })
+
+    chain = parallel | prompt | model | parser
+
+    return chain
+
+
+# Generate response
+def response(chain, question):
+
+    result = chain.invoke(question)
+
+    return result
