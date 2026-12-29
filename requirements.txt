@@ -10,3 +10,4 @@ streamlit
 faiss-cpu
 pypdf
 bs4
+langchain_google_genai
